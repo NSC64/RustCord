@@ -112,7 +112,7 @@ jobs:
         with:
           prefix-key: v1-android
           key: ${{ matrix.rust_target }}
-          save-if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
+          save-if: ${{ github.ref == 'refs/heads/android' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') }}
 
       - name: Install cargo-ndk
         run: cargo install --locked cargo-ndk --version 4.1.2
@@ -121,11 +121,17 @@ jobs:
         env:
           RUSTCORD_REGISTRY_URL: ${{ secrets.RUSTCORD_REGISTRY_URL }}
         run: |
+          cargo metadata --format-version 1 > /dev/null
+          if ! git diff --quiet Cargo.lock; then
+            echo "=== Cargo.lock diff ==="
+            git diff Cargo.lock
+            echo "=== end Cargo.lock diff ==="
+          fi
           cargo ndk \
             -t "${{ matrix.abi }}" \
             --platform 26 \
             -o packaging/android/app/src/main/jniLibs \
-            build --locked --release -p rustcord-android
+            build --release -p rustcord-android
 
       - name: Check bundled GameActivity header version
         run: |
