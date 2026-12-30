@@ -31,7 +31,7 @@ val hasReleaseKeystore = keystorePath != null &&
     !keyAliasValue.isNullOrEmpty() &&
     !keyPasswordValue.isNullOrEmpty()
 
-val gamesActivityVersion = (findProperty("gamesActivityVersion") as String?) ?: "4.0.0"
+val gamesActivityVersion = (findProperty("gamesActivityVersion") as String?) ?: "4.4.0"
 
 android {
     namespace = "app.rustcord.android"
@@ -95,6 +95,7 @@ tasks.named("preBuild").configure {
 }
 
 dependencies {
+    implementation(platform("org.jetbrains.kotlin:kotlin-bom:1.8.22"))
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.core:core:1.15.0")
     implementation("androidx.games:games-activity:$gamesActivityVersion")

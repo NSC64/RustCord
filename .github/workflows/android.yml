@@ -132,7 +132,7 @@ jobs:
             major=$(awk '/#define GAMEACTIVITY_MAJOR_VERSION/{print $3}' "$header")
             minor=$(awk '/#define GAMEACTIVITY_MINOR_VERSION/{print $3}' "$header")
             echo "android-activity ${aa_ver} bundles GameActivity ${major}.${minor}"
-            if [ "${major}.${minor}" != "4.0" ]; then
+            if [ "${major}.${minor}" != "4.4" ]; then
               echo "::warning::GameActivity header is ${major}.${minor}; verify androidx.games:games-activity version in packaging/android/app/build.gradle.kts"
             fi
           fi
