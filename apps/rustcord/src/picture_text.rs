@@ -345,6 +345,15 @@ mod system {
     }
 }
 
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+mod system {
+    use super::{RgbaImage, Word};
+
+    pub fn read(_picture: RgbaImage) -> Result<Vec<Word>, &'static str> {
+        Err("Reading text from pictures isn't supported on this system yet.")
+    }
+}
+
 /// Tesseract's table: a row for every page, block, paragraph, line and word,
 /// of which the words (level 5) are wanted.
 #[cfg(any(target_os = "linux", test))]

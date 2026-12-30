@@ -436,6 +436,7 @@ impl Install {
 
     /// The installed program.
     fn exe(&self) -> PathBuf {
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         match self {
             #[cfg(windows)]
             Self::Windows(dir) => dir.join(EXE),
@@ -444,24 +445,35 @@ impl Install {
             #[cfg(target_os = "macos")]
             Self::Mac(app) => app.join("Contents").join("MacOS").join("rustcord"),
         }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        match *self {}
     }
 
     /// The release file this install updates from.
     fn asset(&self, version: &str) -> String {
-        let which = match self {
-            #[cfg(windows)]
-            Self::Windows(_) => 0,
-            #[cfg(target_os = "linux")]
-            Self::Linux(_) => 1,
-            #[cfg(target_os = "macos")]
-            Self::Mac(_) => 2,
-        };
-        std::mem::take(&mut release_files(version)[which])
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        {
+            let which = match self {
+                #[cfg(windows)]
+                Self::Windows(_) => 0,
+                #[cfg(target_os = "linux")]
+                Self::Linux(_) => 1,
+                #[cfg(target_os = "macos")]
+                Self::Mac(_) => 2,
+            };
+            std::mem::take(&mut release_files(version)[which])
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        {
+            let _ = version;
+            match *self {}
+        }
     }
 
     /// Removes what the last update left behind: the program it moved aside
     /// (it was running then), or a half-finished copy.
     fn clean_up(&self) {
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         match self {
             #[cfg(windows)]
             Self::Windows(dir) => {
@@ -478,10 +490,13 @@ impl Install {
                 let _ = std::fs::remove_dir_all(aside_app(app, "old"));
             }
         }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        match *self {}
     }
 
     /// Installs the checked download `file` (RustCord `version`) for the next start.
     fn install(&self, file: &Path, version: &str) -> Result<(), String> {
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         match self {
             #[cfg(windows)]
             Self::Windows(dir) => run_installer(file, dir, version),
@@ -489,6 +504,11 @@ impl Install {
             Self::Linux(exe) => install_tarball(file, exe, version),
             #[cfg(target_os = "macos")]
             Self::Mac(app) => install_dmg(file, app, version),
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        {
+            let _ = (file, version);
+            match *self {}
         }
     }
 }

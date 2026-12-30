@@ -2,7 +2,10 @@
 //! under the title bar, with a notice bar above it when there is something to say.
 
 use crate::app::RustCord;
+#[cfg(not(target_os = "android"))]
 use eframe::egui::{self, vec2, Align2, CentralPanel, Color32, Frame, Rect, RichText, Sense, Stroke, UiBuilder};
+#[cfg(target_os = "android")]
+use eframe::egui::{self, vec2, CentralPanel, Frame, Rect, RichText, UiBuilder};
 
 /// Discord's notice bar: 36 px, 14 px medium text, centred.
 #[cfg(not(target_os = "android"))]

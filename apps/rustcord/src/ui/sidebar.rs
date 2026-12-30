@@ -2580,7 +2580,10 @@ impl RustCord {
             });
         }
         // A screen reader hears every row, not only those on screen.
+        #[cfg(not(target_os = "android"))]
         let read_out = ui.ctx().accesskit_node_builder(egui::Id::new(("channel_list_empty", gid)), |_| ()).is_some();
+        #[cfg(target_os = "android")]
+        let read_out = false;
         let collect_targets = can_manage && (self.channel_drag.is_some() || ui.input(|i| i.pointer.primary_down()));
         // A channel can fold its threads away, but for the open one and those
         // that mention you. `room`: the height left for the others, which they

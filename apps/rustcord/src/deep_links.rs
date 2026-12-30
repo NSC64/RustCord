@@ -113,6 +113,11 @@ pub fn set(on: bool, before: &mut Option<String>) -> bool {
     let done = linux::set(on, before);
     #[cfg(target_os = "macos")]
     let done = mac::set(on, before);
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let done = {
+        let _ = (on, before);
+        false
+    };
     match done {
         true => log::info!("links: discord:// links {}", if on { "open in RustCord" } else { "no longer open in RustCord" }),
         false => log::warn!("links: the system didn't take the change for discord:// links"),
