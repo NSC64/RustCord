@@ -95,10 +95,7 @@ jobs:
           ndk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/${NDK_VERSION}"
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
-          echo "CMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" >> "$GITHUB_ENV"
           echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"
-          echo "ANDROID_ABI=${{ matrix.abi }}" >> "$GITHUB_ENV"
-          echo "ANDROID_PLATFORM=android-26" >> "$GITHUB_ENV"
           echo "BINDGEN_EXTRA_CLANG_ARGS_${{ matrix.bindgen_var }}=--target=${{ matrix.rust_target }}26 --sysroot=$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot" >> "$GITHUB_ENV"
           echo "${{ matrix.rustflags_var }}=-C link-arg=-Wl,-z,max-page-size=16384" >> "$GITHUB_ENV"
 
@@ -121,17 +118,11 @@ jobs:
         env:
           RUSTCORD_REGISTRY_URL: ${{ secrets.RUSTCORD_REGISTRY_URL }}
         run: |
-          cargo metadata --format-version 1 > /dev/null
-          if ! git diff --quiet Cargo.lock; then
-            echo "=== Cargo.lock diff ==="
-            git diff Cargo.lock
-            echo "=== end Cargo.lock diff ==="
-          fi
           cargo ndk \
             -t "${{ matrix.abi }}" \
             --platform 26 \
             -o packaging/android/app/src/main/jniLibs \
-            build --release -p rustcord-android
+            build --locked --release -p rustcord-android
 
       - name: Check bundled GameActivity header version
         run: |
