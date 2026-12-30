@@ -14,14 +14,19 @@
 //! that then uses it, not to the page's browser engine (#153). An answer that
 //! carries the login is read here and never reaches the page.
 
+#![cfg_attr(target_os = "android", allow(dead_code, unused_imports))]
+
 use eframe::egui;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+#[cfg(not(target_os = "android"))]
 use wry::dpi::{PhysicalPosition, PhysicalSize};
+#[cfg(not(target_os = "android"))]
 use wry::raw_window_handle::HasWindowHandle;
+#[cfg(not(target_os = "android"))]
 use wry::{WebContext, WebView, WebViewBuilder};
 
 /// The biggest request the page may pass on (a captcha's answer and a login
@@ -212,6 +217,7 @@ impl Answers {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub struct LoginView {
     view: WebView,
     /// Its WebView2 folder (see [`page_context`]), kept for as long as the view.
@@ -267,6 +273,15 @@ pub fn short(url: &str) -> String {
     }
 }
 
+#[cfg(target_os = "android")]
+pub struct LoginView;
+
+#[cfg(target_os = "android")]
+impl LoginView {
+    pub fn retire(&self) {}
+}
+
+#[cfg(not(target_os = "android"))]
 fn bounds(rect: egui::Rect, pixels_per_point: f32) -> wry::Rect {
     wry::Rect {
         position: PhysicalPosition::new((rect.left() * pixels_per_point) as i32, (rect.top() * pixels_per_point) as i32).into(),
@@ -278,6 +293,7 @@ fn bounds(rect: egui::Rect, pixels_per_point: f32) -> wry::Rect {
 /// (Both are incognito: nothing of theirs is kept in it.) WebView2's own pick
 /// is a folder next to the program, which fails to start where that folder
 /// can't be written to, and which the uninstaller doesn't know of.
+#[cfg(not(target_os = "android"))]
 pub fn page_context() -> Box<WebContext> {
     Box::new(WebContext::new(crate::paths::cache_dir().map(|d| d.join("discord-pages"))))
 }
@@ -336,6 +352,7 @@ pub fn runtime_missing() -> bool {
 /// fails, that window stays behind, empty, over everything RustCord draws in
 /// its place (the error that says so included). It is made hidden here, and
 /// destroyed if the page couldn't be made.
+#[cfg(not(target_os = "android"))]
 pub fn build_hidden(builder: WebViewBuilder, parent: &impl HasWindowHandle) -> wry::Result<WebView> {
     #[cfg(windows)]
     {
@@ -449,6 +466,7 @@ impl Drop for LoginView {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl LoginView {
     /// `background` shows until the page draws (no white flash). Anything the
     /// page sends wakes `ctx`, so a login is picked up at once. `proxy` makes
@@ -675,7 +693,7 @@ impl LoginView {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "android")))]
 mod tests {
     use super::*;
 

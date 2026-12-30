@@ -13,6 +13,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+#[cfg(target_os = "android")]
+static ANDROID_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+#[cfg(target_os = "android")]
+pub fn set_android_data_dir(dir: PathBuf) {
+    let _ = ANDROID_DATA_DIR.set(dir);
+}
+
 fn project() -> Option<directories::ProjectDirs> {
     if cfg!(test) {
         return None;
@@ -21,13 +29,18 @@ fn project() -> Option<directories::ProjectDirs> {
 }
 
 /// `%APPDATA%\RustCord\RustCord\config` on Windows, `~/.config/rustcord` on
-/// Linux, `~/Library/Application Support/dev.RustCord.RustCord` on macOS.
+/// Linux, `~/Library/Application Support/dev.RustCord.RustCord` on macOS,
+/// `<internal_data>/config` on Android.
 /// A test window's is beside it, with `-test` added (see [`test_window_config`]),
 /// or the folder `RUSTCORD_DEV_CONFIG` names, for measuring from the same
 /// settings every time.
 pub fn config_dir() -> Option<PathBuf> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| {
+        #[cfg(target_os = "android")]
+        if !cfg!(test) {
+            return ANDROID_DATA_DIR.get().map(|d| d.join("config"));
+        }
         let config = project()?.config_dir().to_path_buf();
         if std::env::var_os("RUSTCORD_KEEP_OTHERS").is_none() {
             return Some(config);
@@ -75,10 +88,18 @@ fn copy_settings(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// `%LOCALAPPDATA%\RustCord\RustCord\cache` on Windows, `~/.cache/rustcord`
-/// on Linux, `~/Library/Caches/dev.RustCord.RustCord` on macOS.
+/// on Linux, `~/Library/Caches/dev.RustCord.RustCord` on macOS,
+/// `<internal_data>/cache` on Android.
 pub fn cache_dir() -> Option<PathBuf> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
-    DIR.get_or_init(|| project().map(|d| d.cache_dir().to_path_buf())).clone()
+    DIR.get_or_init(|| {
+        #[cfg(target_os = "android")]
+        if !cfg!(test) {
+            return ANDROID_DATA_DIR.get().map(|d| d.join("cache"));
+        }
+        project().map(|d| d.cache_dir().to_path_buf())
+    })
+    .clone()
 }
 
 #[cfg(test)]

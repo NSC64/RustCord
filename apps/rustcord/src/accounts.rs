@@ -15,6 +15,7 @@ use std::path::PathBuf;
 /// Discord's own limit on accounts to switch between.
 pub const MAX: usize = 5;
 
+#[cfg(not(target_os = "android"))]
 const SERVICE: &str = "RustCord";
 /// The one credential versions before account switching kept.
 const LEGACY_ENTRY: &str = "discord-token";
@@ -50,6 +51,86 @@ pub fn config_folder(id: Id) -> Option<PathBuf> {
     crate::paths::config_dir().map(|d| d.join("accounts").join(id.to_string()))
 }
 
+#[cfg(not(target_os = "android"))]
+mod cred {
+    use super::SERVICE;
+
+    pub fn get(name: &str) -> Result<Option<String>, keyring::Error> {
+        let entry = keyring::Entry::new(SERVICE, name)?;
+        match entry.get_password() {
+            Ok(token) => Ok(Some(token)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn set(name: &str, token: &str) -> Result<(), keyring::Error> {
+        keyring::Entry::new(SERVICE, name)?.set_password(token)
+    }
+
+    pub fn delete(name: &str) {
+        if let Ok(e) = keyring::Entry::new(SERVICE, name) {
+            let _ = e.delete_credential();
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+mod cred {
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    fn file() -> Option<PathBuf> {
+        crate::paths::config_dir().map(|d| d.join("tokens.json"))
+    }
+
+    fn load() -> Result<BTreeMap<String, String>, String> {
+        let Some(path) = file() else { return Ok(BTreeMap::new()) };
+        match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn save(map: &BTreeMap<String, String>) -> Result<(), String> {
+        let Some(path) = file() else { return Err("no config directory".into()) };
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let json = serde_json::to_vec(map).map_err(|e| e.to_string())?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn get(name: &str) -> Result<Option<String>, String> {
+        Ok(load()?.remove(name))
+    }
+
+    pub fn set(name: &str, token: &str) -> Result<(), String> {
+        let mut map = load()?;
+        map.insert(name.to_string(), token.to_string());
+        save(&map)
+    }
+
+    pub fn delete(name: &str) {
+        if let Ok(mut map) = load() {
+            if map.remove(name).is_some() {
+                let _ = save(&map);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub type TokenError = keyring::Error;
+#[cfg(target_os = "android")]
+pub type TokenError = String;
+
 /// `rustcord.exe --logout-all` (the uninstaller, when deleting the saved
 /// login): log every saved account out at Discord, so its token stops
 /// working, then forget it here. Gives each 10 seconds; offline, the logins
@@ -62,17 +143,9 @@ pub fn log_out_all() {
         let _ = rt.block_on(async { tokio::time::timeout(std::time::Duration::from_secs(10), http.logout()).await });
         match id {
             Some(id) => saved.forget(id),
-            None => {
-                if let Some(e) = entry(LEGACY_ENTRY) {
-                    let _ = e.delete_credential();
-                }
-            }
+            None => cred::delete(LEGACY_ENTRY),
         }
     }
-}
-
-fn entry(name: &str) -> Option<keyring::Entry> {
-    keyring::Entry::new(SERVICE, name).ok()
 }
 
 fn entry_name(id: Id) -> String {
@@ -87,19 +160,14 @@ pub fn token(id: Id) -> Option<String> {
 /// The saved token of this account: `Ok(None)` when the credential store
 /// has none, `Err` when it couldn't be read just now (locked, or its service
 /// not answering), which says nothing about whether the login is still there.
-pub fn read_token(id: Id) -> Result<Option<String>, keyring::Error> {
-    let entry = keyring::Entry::new(SERVICE, &entry_name(id))?;
-    match entry.get_password() {
-        Ok(token) => Ok(Some(token)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(e),
-    }
+pub fn read_token(id: Id) -> Result<Option<String>, TokenError> {
+    cred::get(&entry_name(id))
 }
 
 /// Keep this account's token for next time; false (and logged) when the OS
 /// credential store won't keep it.
 fn store_token(id: Id, token: &str) -> bool {
-    match entry(&entry_name(id)).ok_or(keyring::Error::NoEntry).and_then(|e| e.set_password(token)) {
+    match cred::set(&entry_name(id), token) {
         Ok(()) => true,
         Err(e) => {
             log::warn!("accounts: couldn't keep the login in the OS credential store: {e}");
@@ -140,7 +208,7 @@ impl Saved {
     /// (it is removed when the account logs out).
     fn adopt_legacy() -> Self {
         let mut saved = Self::default();
-        let Some(token) = entry(LEGACY_ENTRY).and_then(|e| e.get_password().ok()) else { return saved };
+        let Some(token) = cred::get(LEGACY_ENTRY).ok().flatten() else { return saved };
         let Some(id) = token_user(&token) else {
             log::warn!("accounts: the saved login isn't in a known form; log in again");
             return saved;
@@ -213,7 +281,7 @@ impl Saved {
     /// Every saved account, plus a single-login version's login if one is left.
     fn all_logins(&self) -> Vec<(Option<Id>, String)> {
         let mut out: Vec<(Option<Id>, String)> = self.list.iter().filter_map(|a| token(a.id).map(|t| (Some(a.id), t))).collect();
-        if let Some(t) = entry(LEGACY_ENTRY).and_then(|e| e.get_password().ok()) {
+        if let Some(t) = cred::get(LEGACY_ENTRY).ok().flatten() {
             out.push((None, t));
         }
         out
@@ -221,14 +289,10 @@ impl Saved {
 
     /// Forget an account: its login, and everything kept for it here.
     pub fn forget(&mut self, id: Id) {
-        if let Some(e) = entry(&entry_name(id)) {
-            let _ = e.delete_credential();
-        }
+        cred::delete(&entry_name(id));
         // A single-login version's credential for the same account goes too.
-        if let Some(e) = entry(LEGACY_ENTRY) {
-            if e.get_password().ok().as_deref().and_then(token_user) == Some(id) {
-                let _ = e.delete_credential();
-            }
+        if cred::get(LEGACY_ENTRY).ok().flatten().as_deref().and_then(token_user) == Some(id) {
+            cred::delete(LEGACY_ENTRY);
         }
         if let Some(dir) = config_folder(id) {
             crate::cache::remove_tree(&dir);

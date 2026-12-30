@@ -93,7 +93,12 @@ fn open(uri: &str) -> bool {
     run(std::process::Command::new("/usr/bin/open"), uri)
 }
 
-#[cfg(unix)]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn open(_uri: &str) -> bool {
+    false
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
 fn run(mut command: std::process::Command, uri: &str) -> bool {
     use std::process::Stdio;
     command

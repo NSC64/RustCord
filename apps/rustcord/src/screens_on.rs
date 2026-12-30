@@ -147,3 +147,14 @@ mod system {
         }
     }
 }
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+mod system {
+    pub struct Hold;
+
+    impl Hold {
+        pub fn new() -> Self {
+            Self
+        }
+    }
+}

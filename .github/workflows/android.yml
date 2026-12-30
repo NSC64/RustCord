@@ -1,0 +1,207 @@
+# Builds RustCord for Android (APK) on GitHub's machines. Every push gets an
+# installable APK under the run's "Artifacts" (signed with the debug key when
+# no release keystore secrets are configured). A version tag (v1.2.3) also
+# attaches the APK and its checksum to that version's draft release.
+name: Android build
+
+on:
+  push:
+    branches: [main, android]
+    tags: ["v*"]
+    paths-ignore: &no-app-code
+      # Nothing here ends up in RustCord for Android. (A version tag always builds.)
+      - "*.md"
+      - "apps/setup/**"
+      - "bucket/**"
+      - "build-installer.cmd"
+      - "docs/**"
+      - "packaging/flatpak/**"
+      - "packaging/linux/**"
+      - "packaging/macos/**"
+      - "packaging/windows-arm64.*"
+      - "packaging/winget/**"
+      - "server/**"
+      - "trailer/**"
+      - "website/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/web-client/**"
+      - ".github/*.*"
+      - ".github/workflows/build-cache.yml"
+      - ".github/workflows/linux.yml"
+      - ".github/workflows/macos.yml"
+      - ".github/workflows/package-managers.yml"
+      - ".github/workflows/web-client.yml"
+      - ".github/workflows/website.yml"
+      - ".github/workflows/windows.yml"
+  pull_request:
+    paths-ignore: *no-app-code
+  workflow_dispatch:
+    inputs:
+      include_x86_64:
+        description: "Also build an x86_64 APK (for emulators)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  build:
+    if: ${{ github.event_name != 'push' || github.ref_type == 'tag' || !startsWith(github.event.head_commit.message, 'RustCord 0.') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.include_x86_64)) && '[{"abi":"arm64-v8a","rust_target":"aarch64-linux-android","bindgen_var":"aarch64_linux_android","rustflags_var":"CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS"},{"abi":"x86_64","rust_target":"x86_64-linux-android","bindgen_var":"x86_64_linux_android","rustflags_var":"CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS"}]' || '[{"abi":"arm64-v8a","rust_target":"aarch64-linux-android","bindgen_var":"aarch64_linux_android","rustflags_var":"CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS"}]') }}
+    runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_RELEASE_LTO: ${{ github.ref_type == 'tag' && 'thin' || 'off' }}
+      RUSTCORD_ANDROID_ABIS: ${{ matrix.abi }}
+      NDK_VERSION: 27.2.12479018
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build clang libclang-dev pkg-config
+          libclang_dir=$(find /usr/lib -name 'libclang.so*' -printf '%h\n' | head -n 1)
+          echo "LIBCLANG_PATH=$libclang_dir" >> "$GITHUB_ENV"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018"
+
+      - name: Configure NDK environment
+        run: |
+          ndk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
+          echo "CMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" >> "$GITHUB_ENV"
+          echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"
+          echo "ANDROID_ABI=${{ matrix.abi }}" >> "$GITHUB_ENV"
+          echo "ANDROID_PLATFORM=android-26" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_${{ matrix.bindgen_var }}=--target=${{ matrix.rust_target }}26 --sysroot=$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot" >> "$GITHUB_ENV"
+          echo "${{ matrix.rustflags_var }}=-C link-arg=-Wl,-z,max-page-size=16384" >> "$GITHUB_ENV"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-android
+          key: ${{ matrix.rust_target }}
+          save-if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
+
+      - name: Install cargo-ndk
+        run: cargo install --locked cargo-ndk --version 4.1.2
+
+      - name: Build native Android library
+        env:
+          RUSTCORD_REGISTRY_URL: ${{ secrets.RUSTCORD_REGISTRY_URL }}
+        run: |
+          cargo ndk \
+            -t "${{ matrix.abi }}" \
+            --platform 26 \
+            -o packaging/android/app/src/main/jniLibs \
+            build --locked --release -p rustcord-android
+
+      - name: Check bundled GameActivity header version
+        run: |
+          aa_ver=$(awk '/^name = "android-activity"/{f=1} f && /^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          header=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path "*/android-activity-${aa_ver}/android-games-sdk/game-activity/prefab-src/modules/game-activity/include/game-activity/GameActivity.h" | head -n 1)
+          if [ -n "$header" ]; then
+            major=$(awk '/#define GAMEACTIVITY_MAJOR_VERSION/{print $3}' "$header")
+            minor=$(awk '/#define GAMEACTIVITY_MINOR_VERSION/{print $3}' "$header")
+            echo "android-activity ${aa_ver} bundles GameActivity ${major}.${minor}"
+            if [ "${major}.${minor}" != "4.0" ]; then
+              echo "::warning::GameActivity header is ${major}.${minor}; verify androidx.games:games-activity version in packaging/android/app/build.gradle.kts"
+            fi
+          fi
+
+      - name: Decode release keystore
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.RUSTCORD_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.RUSTCORD_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RUSTCORD_ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RUSTCORD_ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            keystore="$RUNNER_TEMP/rustcord-release.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$keystore"
+            echo "path=$keystore" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=" >> "$GITHUB_OUTPUT"
+            echo "No release keystore secrets set; signing APK with the debug key."
+          fi
+
+      - name: Assemble APK
+        working-directory: packaging/android
+        env:
+          RUSTCORD_ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          RUSTCORD_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.RUSTCORD_ANDROID_KEYSTORE_PASSWORD }}
+          RUSTCORD_ANDROID_KEY_ALIAS: ${{ secrets.RUSTCORD_ANDROID_KEY_ALIAS }}
+          RUSTCORD_ANDROID_KEY_PASSWORD: ${{ secrets.RUSTCORD_ANDROID_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleRelease
+
+      - name: Package APK and checksum
+        run: |
+          version=$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)
+          apk="packaging/android/app/build/outputs/apk/release/app-release.apk"
+          out="dist/RustCord-${version}-android-${{ matrix.abi }}.apk"
+          mkdir -p dist
+          cp "$apk" "$out"
+          (cd dist && sha256sum "RustCord-${version}-android-${{ matrix.abi }}.apk" > "RustCord-${version}-android-${{ matrix.abi }}.apk.sha256")
+
+      - name: Remove temporary keystore
+        if: ${{ always() && steps.keystore.outputs.path != '' }}
+        run: rm -f "${{ steps.keystore.outputs.path }}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rustcord-android-${{ matrix.abi }}
+          path: |
+            dist/*.apk
+            dist/*.apk.sha256
+
+  release:
+    needs: build
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: rustcord-android-*
+          merge-multiple: true
+          path: dist
+
+      - name: Attach to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" dist/*-android-*.apk dist/*-android-*.apk.sha256 --clobber

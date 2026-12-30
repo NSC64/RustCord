@@ -12,15 +12,24 @@
 
 use discord::model::Id;
 use eframe::egui;
+#[cfg(not(target_os = "android"))]
 use std::borrow::Cow;
+#[cfg(not(target_os = "android"))]
 use std::sync::mpsc::{sync_channel, Receiver};
+#[cfg(not(target_os = "android"))]
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+#[cfg(not(target_os = "android"))]
+use std::time::Instant;
+use std::time::Duration;
+#[cfg(not(target_os = "android"))]
 use wry::dpi::{PhysicalPosition, PhysicalSize};
+#[cfg(not(target_os = "android"))]
 use wry::raw_window_handle::HasWindowHandle;
+#[cfg(not(target_os = "android"))]
 use wry::{WebContext, WebView, WebViewBuilder};
 
 /// The wrapper page's origin (wry serves `rustcord://localhost` there).
+#[cfg(not(target_os = "android"))]
 const ORIGIN: &str = "https://rustcord.localhost";
 /// The iframe's host page, as Twitch wants it named (`parent=`).
 pub const PARENT_HOST: &str = "rustcord.localhost";
@@ -39,6 +48,7 @@ pub enum Event {
     Open(String),
 }
 
+#[cfg(not(target_os = "android"))]
 pub struct EmbedView {
     view: WebView,
     _context: Box<WebContext>,
@@ -60,28 +70,73 @@ pub struct EmbedView {
     placed: Option<Placed>,
 }
 
+#[cfg(target_os = "android")]
+pub struct EmbedView {
+    pub playing: Option<(Key, Id)>,
+    pub channel: Id,
+    pub fullscreen: bool,
+}
+
+#[cfg(target_os = "android")]
+impl EmbedView {
+    pub fn warm(_parent: &eframe::Frame, _channel: Id) -> Result<Self, String> {
+        Err("Embedded players aren't supported on Android yet.".into())
+    }
+
+    pub fn keep_warm(&mut self) {}
+
+    pub fn open(_parent: &eframe::Frame, _key: Key, _channel: Id, _src: &str, _bg: egui::Color32, _rect: egui::Rect, _ppp: f32) -> Result<Self, String> {
+        Err("Embedded players aren't supported on Android yet.".into())
+    }
+
+    pub fn play(&mut self, _key: Key, _channel: Id, _src: &str, _bg: egui::Color32) -> Result<(), String> {
+        Err("Embedded players aren't supported on Android yet.".into())
+    }
+
+    pub fn stop(&mut self) {}
+
+    pub fn idle(&self) -> Option<Duration> {
+        None
+    }
+
+    pub fn poll(&mut self) -> Vec<Event> {
+        Vec::new()
+    }
+
+    pub fn hide(&mut self) {}
+
+    pub fn in_view(rect: egui::Rect, clip: egui::Rect) -> bool {
+        let vis = rect.intersect(clip);
+        vis.width() >= 2.0 && vis.height() >= 2.0
+    }
+
+    pub fn misplaced(&self, _rect: egui::Rect, _clip: egui::Rect, _ppp: f32, _zoom: f32, _rounding: f32) -> bool {
+        false
+    }
+
+    pub fn place(&mut self, _rect: egui::Rect, _clip: egui::Rect, _ppp: f32, _zoom: f32, _rounding: f32) {}
+}
+
 /// Where and how a player was put: its bounds, the part of it that shows
 /// (see [`geometry`]), its corner radius in pixels, and the zoom.
+#[cfg(not(target_os = "android"))]
 type Placed = ([i32; 4], Option<[i32; 4]>, i32, f32);
 
-/// The placement for a player box at `rect` with `rounding` corners, at
-/// RustCord's zoom (the page is zoomed as much, so a player lays out at the
-/// size of the box that stood in for it).
+#[cfg(not(target_os = "android"))]
 fn placement(rect: egui::Rect, clip: egui::Rect, ppp: f32, zoom: f32, rounding: f32) -> Placed {
     let (bounds, region) = geometry(rect, clip, ppp);
     (bounds, region, (rounding * ppp).round() as i32, zoom)
 }
 
+#[cfg(not(target_os = "android"))]
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// Spotify's player loads paused. The click that opened it was the "play"
-/// click (in Discord it lands on the player's own button), so once the
-/// player says it's ready it is told to play: its embed protocol, the one
-/// Spotify's iFrame API speaks (`{type: "ready"}` in, `{command: "play"}` out).
+#[cfg(not(target_os = "android"))]
 const SPOTIFY_AUTOPLAY: &str = "const f=document.getElementById('f'),sp='https://open.spotify.com';let played=false;window.addEventListener('message',e=>{if(e.source!==f.contentWindow||e.origin!==sp||!e.data||e.data.type!=='ready')return;f.contentWindow.postMessage({command:'load_complete_ack'},sp);if(!played){played=true;f.contentWindow.postMessage({command:'play'},sp);}});";
 
+#[cfg(not(target_os = "android"))]
 fn page(src: &str, bg: egui::Color32) -> String {
     format!(
         r#"<!doctype html><html><head><meta charset="utf-8"><style>html,body{{margin:0;height:100%;background:rgb({},{},{});overflow:hidden}}iframe{{position:absolute;border:0;left:0;top:0;width:100vw;height:100vh}}</style></head><body><iframe id="f" src="{}" allow="autoplay; fullscreen; encrypted-media; clipboard-write; picture-in-picture" allowfullscreen sandbox="allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts allow-presentation"></iframe><script>document.addEventListener('fullscreenchange',()=>window.ipc.postMessage(document.fullscreenElement?'fs1':'fs0'));{SPOTIFY_AUTOPLAY}</script></body></html>"#,
@@ -92,18 +147,17 @@ fn page(src: &str, bg: egui::Color32) -> String {
     )
 }
 
-/// The page of a webview that plays nothing: dark and empty, with the
-/// connections to the usual providers opened ahead of the click.
+#[cfg(not(target_os = "android"))]
 fn blank() -> String {
     r#"<!doctype html><html><head><meta charset="utf-8"><link rel="preconnect" href="https://www.youtube.com"><link rel="preconnect" href="https://i.ytimg.com"><link rel="preconnect" href="https://open.spotify.com"><style>html,body{margin:0;height:100%;background:#000}</style></head><body></body></html>"#.to_string()
 }
 
+#[cfg(not(target_os = "android"))]
 fn physical(rect: egui::Rect, ppp: f32) -> [i32; 4] {
     [(rect.left() * ppp).round() as i32, (rect.top() * ppp).round() as i32, (rect.width() * ppp).round() as i32, (rect.height() * ppp).round() as i32]
 }
 
-/// The webview's bounds for a player box, and the part of it inside `clip`
-/// in the webview's own pixels (`None`: all of it shows).
+#[cfg(not(target_os = "android"))]
 fn geometry(rect: egui::Rect, clip: egui::Rect, ppp: f32) -> ([i32; 4], Option<[i32; 4]>) {
     let (b, v) = (physical(rect, ppp), rect.intersect(clip));
     let px = |p: f32, origin: i32, size: i32| ((p * ppp).round() as i32 - origin).clamp(0, size);
@@ -115,8 +169,7 @@ pub fn is_web(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
 }
 
-/// Is `url` the wrapper page itself? Compared as a parsed origin: a prefix test
-/// would also take `https://rustcord.localhost.example.com`.
+#[cfg(not(target_os = "android"))]
 fn is_wrapper(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|u| match u.scheme() {
         "https" => u.host_str() == Some(PARENT_HOST) && u.port().is_none() && u.username().is_empty() && u.password().is_none(),
@@ -132,6 +185,7 @@ impl Drop for EmbedView {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl EmbedView {
     /// A hidden webview showing `html`, at `b` (physical pixels).
     fn create(parent: &impl HasWindowHandle, channel: Id, html: String, bg: egui::Color32, b: [i32; 4]) -> Result<Self, String> {
@@ -468,7 +522,7 @@ pub fn apple_music_embed(link: &str) -> Option<(String, f32)> {
     Some((out.to_string(), height))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "android")))]
 mod tests {
     use super::*;
 

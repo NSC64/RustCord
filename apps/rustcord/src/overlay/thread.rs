@@ -637,13 +637,19 @@ fn pixel_rect(r: Rect, ppp: f32, (w, h): (i32, i32)) -> [i32; 4] {
 }
 
 fn clipboard_text() -> Option<String> {
-    arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok()
+    #[cfg(not(target_os = "android"))]
+    return arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok();
+    #[cfg(target_os = "android")]
+    None
 }
 
 fn set_clipboard(text: &str) {
+    #[cfg(not(target_os = "android"))]
     if let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
         log::warn!("overlay: couldn't copy: {e}");
     }
+    #[cfg(target_os = "android")]
+    let _ = text;
 }
 
 /// A debug build's test window treats this window as the game in front

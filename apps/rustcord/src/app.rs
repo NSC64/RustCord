@@ -187,6 +187,8 @@ const CREDENTIAL_STORE: &str = if cfg!(windows) {
     "Windows Credential Manager"
 } else if cfg!(target_os = "macos") {
     "the macOS Keychain"
+} else if cfg!(target_os = "android") {
+    "Android app storage"
 } else {
     "the desktop's keyring (Secret Service)"
 };
@@ -1608,11 +1610,21 @@ impl RustCord {
         self.start_session(account, token);
     }
 
+    #[cfg(target_os = "android")]
+    pub(crate) fn enter_demo_mode(&mut self) {
+        self.demo = true;
+        self.backend = crate::backend::Backend::spawn(true);
+        self.backend.attach(self.ctx.clone());
+        self.start_session(None, "demo".into());
+    }
+
     /// Save a login as the active account, and say so when the system won't
     /// keep it: otherwise the next start just asks for a login again (#62).
     fn keep_login(&mut self, id: Id, token: &str) {
         const NOT_KEPT: &str = if cfg!(target_os = "linux") {
             "RustCord couldn't save your login, so you'll have to log in again next time. Turn on your desktop's keyring (KDE Wallet or GNOME Keyring) to keep it."
+        } else if cfg!(target_os = "android") {
+            "RustCord couldn't save your login on this device, so you'll have to log in again next time."
         } else {
             "RustCord couldn't save your login in the system's credential store, so you'll have to log in again next time."
         };
@@ -6206,6 +6218,13 @@ const LOGIN_PAGE_PATIENCE: Duration = Duration::from_secs(15);
 impl RustCord {
     /// Open / move / close the login page, and pick up its token.
     fn manage_login_view(&mut self, frame: &eframe::Frame) {
+        #[cfg(target_os = "android")]
+        {
+            let _ = frame;
+            return;
+        }
+        #[cfg(not(target_os = "android"))]
+        {
         // A finished login page is retired at once (hidden and emptied) and
         // destroyed a few seconds later, so Windows Hello / WebView2 can wind
         // down first. Destroying it ends its WebView2 processes.
@@ -6293,6 +6312,7 @@ impl RustCord {
                 }
                 Some(_) => {}
             }
+        }
         }
     }
 
@@ -6898,28 +6918,31 @@ impl eframe::App for RustCord {
         if !self.corners_rounded {
             self.corners_rounded = true;
             crate::file_dialog::belong_to(frame);
-            use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            if let Ok(h) = frame.window_handle() {
-                if let RawWindowHandle::Win32(w) = h.as_raw() {
-                    self.hwnd = w.hwnd.get();
-                    #[cfg(windows)]
-                    crate::window_resize::enable(self.hwnd, !self.native_frame);
-                    crate::tray::round_corners(w.hwnd.get());
-                    crate::tray::set_app_icon(w.hwnd.get(), self.prefs.app_icon.spec());
-                    // Where it was last closed. Still hidden: eframe shows
-                    // the window once this first frame is drawn. (Started
-                    // minimized, it isn't maximized now: showing it so would
-                    // take the focus. It comes back from the tray maximized.)
-                    if let Some(place) = &self.window_place {
-                        let maximized = place.maximized && !self.start_minimized;
-                        crate::window_place::apply(self.hwnd, &crate::window_place::Placement { maximized, ..*place });
-                    }
-                    // Started minimized: shown cloaked, so that it is never
-                    // seen before it goes to the tray on the next frame (a
-                    // window eframe hasn't shown yet would be shown again).
-                    if self.start_minimized {
-                        crate::tray::cloak(self.hwnd, true);
-                        ctx.request_repaint();
+            #[cfg(not(target_os = "android"))]
+            {
+                use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                if let Ok(h) = frame.window_handle() {
+                    if let RawWindowHandle::Win32(w) = h.as_raw() {
+                        self.hwnd = w.hwnd.get();
+                        #[cfg(windows)]
+                        crate::window_resize::enable(self.hwnd, !self.native_frame);
+                        crate::tray::round_corners(w.hwnd.get());
+                        crate::tray::set_app_icon(w.hwnd.get(), self.prefs.app_icon.spec());
+                        // Where it was last closed. Still hidden: eframe shows
+                        // the window once this first frame is drawn. (Started
+                        // minimized, it isn't maximized now: showing it so would
+                        // take the focus. It comes back from the tray maximized.)
+                        if let Some(place) = &self.window_place {
+                            let maximized = place.maximized && !self.start_minimized;
+                            crate::window_place::apply(self.hwnd, &crate::window_place::Placement { maximized, ..*place });
+                        }
+                        // Started minimized: shown cloaked, so that it is never
+                        // seen before it goes to the tray on the next frame (a
+                        // window eframe hasn't shown yet would be shown again).
+                        if self.start_minimized {
+                            crate::tray::cloak(self.hwnd, true);
+                            ctx.request_repaint();
+                        }
                     }
                 }
             }

@@ -9,9 +9,13 @@
 //! with its content replaced by the widget.
 
 use eframe::egui;
+#[cfg(not(target_os = "android"))]
 use std::sync::mpsc::{sync_channel, Receiver};
+#[cfg(not(target_os = "android"))]
 use wry::dpi::{PhysicalPosition, PhysicalSize};
+#[cfg(not(target_os = "android"))]
 use wry::raw_window_handle::HasWindowHandle;
+#[cfg(not(target_os = "android"))]
 use wry::{WebContext, WebView, WebViewBuilder};
 
 /// Who serves the challenge (Discord's `captcha_service`).
@@ -69,6 +73,7 @@ pub fn wanted(error: &str) -> bool {
     reply.is_some_and(|v| ["captcha_key", "captcha_sitekey", "captcha_service"].iter().any(|k| v.get(k).is_some()))
 }
 
+#[cfg(not(target_os = "android"))]
 pub struct CaptchaView {
     view: WebView,
     /// Its WebView2 folder, the login page's, kept for as long as the view.
@@ -77,11 +82,31 @@ pub struct CaptchaView {
     service: Service,
 }
 
+#[cfg(target_os = "android")]
+pub struct CaptchaView;
+
+#[cfg(target_os = "android")]
+impl CaptchaView {
+    pub fn open(_parent: &eframe::Frame, _challenge: &Challenge, _rect: egui::Rect, _pixels_per_point: f32) -> Result<Self, String> {
+        Err("Captchas can't be solved inside RustCord on Android yet.".into())
+    }
+
+    pub fn answer(&self) -> Option<Result<String, String>> {
+        None
+    }
+
+    pub fn set_bounds(&self, _rect: egui::Rect, _pixels_per_point: f32) {}
+
+    pub fn hide(&self) {}
+}
+
+#[cfg(not(target_os = "android"))]
 fn https_host(value: &str) -> Option<String> {
     let url = url::Url::parse(value).ok()?;
     (url.scheme() == "https").then(|| url.host_str().map(str::to_ascii_lowercase)).flatten()
 }
 
+#[cfg(not(target_os = "android"))]
 fn allowed_navigation(value: &str) -> bool {
     match https_host(value) {
         Some(h) => h == "discord.com" || h == "hcaptcha.com" || h.ends_with(".hcaptcha.com") || h == "challenges.cloudflare.com",
@@ -89,6 +114,7 @@ fn allowed_navigation(value: &str) -> bool {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn bounds(rect: egui::Rect, pixels_per_point: f32) -> wry::Rect {
     wry::Rect {
         position: PhysicalPosition::new((rect.left() * pixels_per_point) as i32, (rect.top() * pixels_per_point) as i32).into(),
@@ -100,6 +126,7 @@ fn bounds(rect: egui::Rect, pixels_per_point: f32) -> wry::Rect {
 /// service. hCaptcha gets the request data; Turnstile takes none, and Discord web
 /// resets it after an error (3 s later, at most three times) instead of letting it
 /// retry on its own.
+#[cfg(not(target_os = "android"))]
 fn widget(challenge: &Challenge, capability: &str) -> (&'static str, String) {
     match challenge.service {
         Service::HCaptcha => {
@@ -142,6 +169,7 @@ fn widget(challenge: &Challenge, capability: &str) -> (&'static str, String) {
 /// The page script: once Discord's (text) page is there, replace it with the
 /// service's widget and post the widget's answer back under this session's random
 /// prefix.
+#[cfg(not(target_os = "android"))]
 fn script(challenge: &Challenge, capability: &str) -> String {
     let (src, render) = widget(challenge, capability);
     format!(
@@ -169,6 +197,7 @@ impl Drop for CaptchaView {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl CaptchaView {
     pub fn open(parent: &impl HasWindowHandle, challenge: &Challenge, rect: egui::Rect, pixels_per_point: f32) -> Result<Self, String> {
         #[cfg(target_os = "linux")]
@@ -222,7 +251,7 @@ impl CaptchaView {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "android")))]
 mod tests {
     use super::*;
 

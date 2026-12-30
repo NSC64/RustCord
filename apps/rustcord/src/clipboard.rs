@@ -18,23 +18,37 @@ pub enum Clip {
 /// The clipboard's contents, files and pictures first (Discord uploads
 /// those rather than pasting any text that came with them).
 pub fn read() -> Option<Clip> {
-    let mut cb = arboard::Clipboard::new().ok()?;
-    if let Ok(files) = cb.get().file_list() {
-        if !files.is_empty() {
-            return Some(Clip::Files(files));
-        }
+    #[cfg(target_os = "android")]
+    {
+        return None;
     }
-    if let Ok(img) = cb.get_image() {
-        if let Some(png) = encode_png(img.width, img.height, img.bytes.into_owned()) {
-            return Some(Clip::Image(png));
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut cb = arboard::Clipboard::new().ok()?;
+        if let Ok(files) = cb.get().file_list() {
+            if !files.is_empty() {
+                return Some(Clip::Files(files));
+            }
         }
+        if let Ok(img) = cb.get_image() {
+            if let Some(png) = encode_png(img.width, img.height, img.bytes.into_owned()) {
+                return Some(Clip::Image(png));
+            }
+        }
+        cb.get_text().ok().filter(|t| !t.is_empty()).map(|t| Clip::Text(t.replace("\r\n", "\n")))
     }
-    cb.get_text().ok().filter(|t| !t.is_empty()).map(|t| Clip::Text(t.replace("\r\n", "\n")))
 }
 
 /// Read only the plain text flavour, even when the clipboard also has a picture.
 pub fn read_text() -> Option<String> {
-    arboard::Clipboard::new().ok()?.get_text().ok().filter(|t| !t.is_empty()).map(|t| t.replace("\r\n", "\n"))
+    #[cfg(target_os = "android")]
+    {
+        return None;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        arboard::Clipboard::new().ok()?.get_text().ok().filter(|t| !t.is_empty()).map(|t| t.replace("\r\n", "\n"))
+    }
 }
 
 /// Just the attachments (files / a picture), or None for text or nothing.

@@ -5,8 +5,10 @@ use crate::app::RustCord;
 use eframe::egui::{self, vec2, Align2, CentralPanel, Color32, Frame, Rect, RichText, Sense, Stroke, UiBuilder};
 
 /// Discord's notice bar: 36 px, 14 px medium text, centred.
+#[cfg(not(target_os = "android"))]
 const NOTICE: f32 = 36.0;
 
+#[cfg(not(target_os = "android"))]
 impl RustCord {
     pub fn login_ui(&mut self, ctx: &egui::Context) {
         let t = self.theme.clone();
@@ -92,6 +94,101 @@ impl RustCord {
                 }
                 None => self.login.webview_rect = Some(area),
             }
+        });
+    }
+}
+
+#[cfg(target_os = "android")]
+impl RustCord {
+    pub fn login_ui(&mut self, ctx: &egui::Context) {
+        let t = self.theme.clone();
+        let token_id = egui::Id::new("android_login_token");
+        let show_id = egui::Id::new("android_login_show_token");
+        let mut token = ctx.data_mut(|d| d.get_temp::<String>(token_id).unwrap_or_default());
+        let mut show_token = ctx.data_mut(|d| d.get_temp::<bool>(show_id).unwrap_or(false));
+        let mut submit = false;
+        let mut start_demo = false;
+
+        CentralPanel::default().frame(Frame::none().fill(t.bg_tertiary)).show(ctx, |ui| {
+            let area = ui.max_rect();
+            let width = (area.width() - 32.0).clamp(240.0, 420.0);
+            let card_rect = Rect::from_center_size(area.center(), vec2(width, 360.0_f32.min(area.height() - 32.0)));
+            ui.allocate_new_ui(UiBuilder::new().max_rect(card_rect), |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.label(crate::style::bold("RustCord").size(26.0).color(t.header_primary));
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("Sign in with a Discord token, or explore with demo mode.")
+                                .size(13.0)
+                                .color(t.header_secondary),
+                        );
+                        ui.add_space(16.0);
+                    });
+
+                    Frame::none()
+                        .fill(t.bg_secondary)
+                        .rounding(8.0)
+                        .inner_margin(egui::Margin::same(16.0))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("Discord account token").size(12.0).color(t.header_secondary));
+                            ui.add_space(6.0);
+                            let resp = ui.add(
+                                egui::TextEdit::singleline(&mut token)
+                                    .password(!show_token)
+                                    .hint_text("Paste token")
+                                    .desired_width(f32::INFINITY),
+                            );
+                            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                submit = true;
+                            }
+                            ui.add_space(8.0);
+                            ui.checkbox(&mut show_token, "Show token");
+                            if let Some(notice) = &self.login.notice {
+                                ui.add_space(8.0);
+                                ui.label(RichText::new(notice).size(12.0).color(t.danger));
+                            }
+                            ui.add_space(12.0);
+                            if super::button::Button::primary("Log In").show(ui, &t).clicked() {
+                                submit = true;
+                            }
+                        });
+
+                    ui.add_space(12.0);
+                    ui.vertical_centered(|ui| {
+                        if super::button::Button::secondary("Try Demo Mode").show(ui, &t).clicked() {
+                            start_demo = true;
+                        }
+                        ui.add_space(12.0);
+                        ui.label(
+                            RichText::new("Unofficial client: Discord can suspend accounts for using third-party clients.")
+                                .size(11.0)
+                                .color(t.text_muted),
+                        );
+                    });
+                });
+            });
+        });
+
+        if submit {
+            let trimmed = token.trim().to_string();
+            if trimmed.is_empty() {
+                self.login.notice = Some("Enter a token to log in.".into());
+            } else {
+                self.login.notice = None;
+                ctx.data_mut(|d| d.remove::<String>(token_id));
+                self.login_with_token(trimmed);
+                return;
+            }
+        } else if start_demo {
+            self.login.notice = None;
+            ctx.data_mut(|d| d.remove::<String>(token_id));
+            self.enter_demo_mode();
+            return;
+        }
+        ctx.data_mut(|d| {
+            d.insert_temp(token_id, token);
+            d.insert_temp(show_id, show_token);
         });
     }
 }

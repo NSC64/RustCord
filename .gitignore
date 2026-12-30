@@ -28,6 +28,13 @@ rustcord.exe.keep
 /crates/vendor/*/.cargo_vcs_info.json
 /crates/vendor/*/Cargo.lock
 
+# Android build outputs.
+/packaging/android/.gradle/
+/packaging/android/app/build/
+/packaging/android/app/src/main/jniLibs/
+/packaging/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+/packaging/android/local.properties
+
 # Editors and assistants.
 .claude/
 .vscode/

@@ -333,6 +333,8 @@ fn font_dirs() -> Vec<PathBuf> {
     } else if cfg!(target_os = "macos") {
         dirs.extend(["/System/Library/Fonts", "/Library/Fonts"].map(PathBuf::from));
         dirs.extend(home.map(|h| h.join("Library/Fonts")));
+    } else if cfg!(target_os = "android") {
+        dirs.push(PathBuf::from("/system/fonts"));
     } else {
         dirs.extend(["/usr/share/fonts", "/usr/local/share/fonts"].map(PathBuf::from));
         if let Some(h) = home {
